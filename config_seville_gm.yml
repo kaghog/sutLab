@@ -63,8 +63,8 @@ config:
   
 
   home_location_sampling: weighted
-  mode_choice: True
-  matching_attributes: ["sex", "age_class", "has_license"]
+  mode_choice: False
+  matching_attributes: ["age_class", "employed", "sex", "any_vehicles", "has_license"]  
   education_graduation_age: 
     kindergarten: 5
     elementary: 11
@@ -133,3 +133,5 @@ aliases:
   synthesis.population.spatial.primary.candidates: seville.gravity.work_candidates
   synthesis.locations.education: seville.data.education.merged  
 
+  synthesis.population.enriched: seville.synthesis.population.enriched
+  synthesis.output: seville.seville_output
