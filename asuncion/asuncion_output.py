@@ -57,6 +57,59 @@ def clean_gpkg(path):
     conn.commit()
     conn.close()
 
+def recalculate_synthetic_euclidean_distances(df_trips, df_locations):
+    """Replace donor distances with straight-line synthetic trip distances (metres).
+
+    Uses final assigned activity coordinates and a metric Seville CRS (EPSG:25830).
+    Trip endpoints are linked by person_id and activity_index, not by row order.
+    """
+    if not isinstance(df_locations, gpd.GeoDataFrame) or df_locations.crs is None:
+        raise ValueError("Spatial activity locations must have a defined CRS")
+
+    key = ["person_id", "activity_index"]
+    if df_locations.duplicated(key).any():
+        raise ValueError("Duplicate person/activity keys in synthetic locations")
+    if (df_locations.geometry.isna().any()
+            or df_locations.geometry.is_empty.any()
+            or not df_locations.geometry.geom_type.eq("Point").all()):
+        raise ValueError("Synthetic trip activity locations must be valid points")
+
+    metric = df_locations.to_crs("EPSG:25830")
+    points = pd.DataFrame({
+        "person_id": metric["person_id"].to_numpy(),
+        "activity_index": metric["activity_index"].to_numpy(),
+        "x": metric.geometry.x.to_numpy(),
+        "y": metric.geometry.y.to_numpy(),
+    })
+
+    origins = points.rename(columns={
+        "activity_index": "preceding_activity_index",
+        "x": "origin_x", "y": "origin_y",
+    })
+    destinations = points.rename(columns={
+        "activity_index": "following_activity_index",
+        "x": "destination_x", "y": "destination_y",
+    })
+
+    coordinates = df_trips.merge(
+        origins, on=["person_id", "preceding_activity_index"],
+        how="left", validate="many_to_one",
+    ).merge(
+        destinations, on=["person_id", "following_activity_index"],
+        how="left", validate="many_to_one",
+    )
+    coordinate_columns = ["origin_x", "origin_y", "destination_x", "destination_y"]
+    if not np.isfinite(coordinates[coordinate_columns].to_numpy(dtype=float)).all():
+        raise ValueError("Some synthetic trips have missing or invalid activity endpoints")
+
+    df_trips = df_trips.copy()
+    df_trips["euclidean_distance"] = np.hypot(
+        coordinates["destination_x"].to_numpy() - coordinates["origin_x"].to_numpy(),
+        coordinates["destination_y"].to_numpy() - coordinates["origin_y"].to_numpy(),
+    )
+    return df_trips
+
+
 def execute(context):
     output_path = context.config("output_path")
     output_prefix = context.config("output_prefix")
@@ -159,8 +212,12 @@ def execute(context):
         "departure_time", "arrival_time",
         "preceding_purpose", "following_purpose",
         "is_first", "is_last", 
-        "euclidean_distance",
     ]]
+
+    # With mode choice disabled, the inherited distance is the HTS donor's
+    # distance. Compute the actual synthetic straight-line distance instead.
+    if not context.config("mode_choice"):
+        df_trips = recalculate_synthetic_euclidean_distances(df_trips, df_locations)
 
     if context.config("mode_choice"):
         df_mode_choice = pd.read_csv(
