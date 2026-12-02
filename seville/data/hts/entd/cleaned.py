@@ -220,8 +220,7 @@ def execute(context):
         df_persons, df_trips[["person_id", "number_of_trips"]].drop_duplicates("person_id"),
         on = "person_id", how = "left"
     )
-    df_persons["number_of_trips"] = df_persons["number_of_trips"].fillna(-1).astype(int)
-    df_persons.loc[(df_persons["number_of_trips"] == -1), "number_of_trips"] = 0
+    df_persons["number_of_trips"] = df_persons["number_of_trips"].fillna(0).astype(int)
       
     # Passenger attribute
     df_persons["is_passenger"] = df_persons["person_id"].isin(
