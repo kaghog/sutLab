@@ -1,0 +1,279 @@
+{
+ "modes": {
+  "car": "in",
+  "car_passenger": "in",
+  "transit": "in",
+  "bicycle": "in",
+  "walk": "in",
+  "motorbike": "car"
+ },
+ "options": {
+  "over_65_cutoff": "inclusive"
+ },
+ "terms": {
+  "car.asc": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car.time": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car.cost": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car.access": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car.parking": {
+   "on": false,
+   "interaction": "none",
+   "variant": "joint",
+   "discount": null
+  },
+  "car.charged": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car.speed": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car.pieces": {
+   "on": true,
+   "interaction": "none",
+   "variant": "free",
+   "discount": null
+  },
+  "car.purpose": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car.female": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car_passenger.asc": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car_passenger.time": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car_passenger.permit": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car_passenger.access": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "car_passenger.pieces": {
+   "on": true,
+   "interaction": "none",
+   "variant": "free",
+   "discount": null
+  },
+  "car_passenger.purpose": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "transit.asc": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "transit.access": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "transit.transfers": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "transit.wait": {
+   "on": true,
+   "interaction": "none",
+   "variant": "separate",
+   "discount": null
+  },
+  "transit.cost": {
+   "on": true,
+   "interaction": "none",
+   "variant": "flat",
+   "discount": "age"
+  },
+  "transit.time": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "transit.only_bus": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "transit.permit": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "transit.leaves_boundary": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "transit.pieces": {
+   "on": true,
+   "interaction": "none",
+   "variant": "fixed_0",
+   "discount": null
+  },
+  "bicycle.asc": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "bicycle.time": {
+   "on": true,
+   "interaction": "power",
+   "variant": null,
+   "discount": null
+  },
+  "bicycle.pieces": {
+   "on": false,
+   "interaction": "none",
+   "variant": "free",
+   "discount": null
+  },
+  "bicycle.purpose": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "bicycle.female": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "bicycle.over_65": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "walk.asc": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "walk.time": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "walk.purpose": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "walk.female": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "walk.over_65": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "motorbike.asc": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "motorbike.time": {
+   "on": true,
+   "interaction": "power",
+   "variant": null,
+   "discount": null
+  },
+  "motorbike.cost": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "motorbike.access": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "motorbike.speed": {
+   "on": false,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  },
+  "motorbike.pieces": {
+   "on": false,
+   "interaction": "none",
+   "variant": "free",
+   "discount": null
+  },
+  "motorbike.purpose": {
+   "on": true,
+   "interaction": "none",
+   "variant": null,
+   "discount": null
+  }
+ }
+}
