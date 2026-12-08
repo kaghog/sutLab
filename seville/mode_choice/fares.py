@@ -1,11 +1,12 @@
 # @Leopold new file: ported from clean-synpp.
-# Prices each transit trip at Seville's tickets and MATSim's, and flags who rides free.
+# Prices each transit trip at Seville's tickets and MATSim's until 2026-12, and flags
+# who rides free.
 """Fares: Seville's transit fares and who rides free, from each trip's kept option.
 
 Prices every trip transit answered at each operator's one flat single ticket, ride by
-ride, and at MATSim's one ticket per trip; and flags each trip whose rider rides free,
-at Seville's free ages and as MATSim has it. Seville's adapter: the operators, tickets
-and ages are Seville's. Reads the rides ``mode_choice.routing.transit.time_and_cost``
+ride, and at the one ticket per trip MATSim charged until 2026-12; and flags each trip
+whose rider rides free, at Seville's free ages, as MATSim had it until 2026-12 and by
+the 2017 rule. Seville's adapter: the operators, tickets and ages are Seville's. Reads the rides ``mode_choice.routing.transit.time_and_cost``
 gives and the riders' ages from ``mode_choice.survey.prepare``, and returns ``FARES`` of
 ``mode_choice/optional_schemas.py``, which ``mode_choice.model.table`` joins.
 
@@ -15,9 +16,10 @@ gives and the riders' ages from ``mode_choice.survey.prepare``, and returns ``FA
 - **Output:** one row per trip with its fares and free-ride flags
 
 operator_flat_fare() prices each ride at its operator's one flat ticket, and
-matsim_fare() charges each trip one ticket as MATSim does. Each takes the trips, ``df``,
-with ``trip_id`` and ``transit_availability``, and gives one value per trip in its order.
-free_at_age(), free_in_matsim() and free_2017() flag each trip from its rider's age.
+matsim_fare() charges each trip one ticket as MATSim did until 2026-12. Each takes the
+trips, ``df``, with ``trip_id`` and ``transit_availability``, and gives one value per
+trip in its order. free_at_age(), free_in_matsim() and free_2017() flag each trip from
+its rider's age.
 """
 
 
@@ -77,9 +79,10 @@ def operator_flat_fare(df, df_rides, tickets_eur):
     return fare
 
 
-# matsim_fare() charges each trip the ticket of its first priced ride, as MATSim does.
+# matsim_fare() charges each trip the ticket of its first priced ride, as MATSim did
+# until 2026-12.
 def matsim_fare(df, df_rides, tickets_eur):
-    """Price each trip at the one ticket MATSim charges it.
+    """Price each trip at the one ticket MATSim charged it until 2026-12.
 
     Parameters
     ----------
@@ -137,9 +140,9 @@ def free_at_age(age, free_age):
     return ((age <= free_age["up_to"]) | (age >= free_age["from"])).astype(int)
 
 
-# free_in_matsim() flags the riders who ride free as MATSim has it.
+# free_in_matsim() flags the riders who rode free as MATSim had it until 2026-12.
 def free_in_matsim(age, matsim_bus, free_age):
-    """Give 1 where the rider rides free as MATSim has it, else 0.
+    """Give 1 where the rider rode free as MATSim had it until 2026-12, else 0.
 
     Parameters
     ----------

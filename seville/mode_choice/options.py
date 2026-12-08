@@ -46,11 +46,11 @@ def declare(config):
         ),
         FareVariant(
             "matsim",
-            "MATSim's, one per trip",
+            "MATSim until 2026-12, one per trip",
             r"c^{\text{sim}}_{\text{pt}}",
-            "transit fare as MATSim charges it, one ticket per trip: its first bus "
-            f"or tram ride {bus_eur:.2f}, else its first Metro ride {metro_eur:.2f}, "
-            f"else Renfe {rail_eur:.2f}, EUR",
+            "transit fare as MATSim charged it until 2026-12, one ticket per trip: "
+            f"its first bus or tram ride {bus_eur:.2f}, else its first Metro ride "
+            f"{metro_eur:.2f}, else Renfe {rail_eur:.2f}, EUR",
         ),
     ]
     discounts = [
@@ -62,12 +62,12 @@ def declare(config):
         ),
         Discount(
             "matsim",
-            f"MATSim's: under {matsim_under}, and up to {up_to} and from {from_age} "
-            "on bus and tram",
+            f"MATSim until 2026-12: under {matsim_under}, and up to {up_to} and from "
+            f"{from_age} on bus and tram",
             r"x^{\text{sim}}_{\text{free}}",
-            f"rider rides free as MATSim has it: under {matsim_under}, or {up_to} or "
-            f"younger or {from_age} or older on a trip whose fare a bus or tram "
-            "ride sets",
+            "rider rode free as MATSim had it until 2026-12: "
+            f"under {matsim_under}, or {up_to} or younger or {from_age} or older on a "
+            "trip whose fare a bus or tram ride sets",
         ),
         Discount(
             "2017",

@@ -135,7 +135,7 @@
    "on": true,
    "interaction": "none",
    "variant": "flat",
-   "discount": "age"
+   "discount": "2017"
   },
   "transit.time": {
    "on": true,
