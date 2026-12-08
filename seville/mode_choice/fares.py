@@ -17,7 +17,7 @@ gives and the riders' ages from ``mode_choice.survey.prepare``, and returns ``FA
 operator_flat_fare() prices each ride at its operator's one flat ticket, and
 matsim_fare() charges each trip one ticket as MATSim does. Each takes the trips, ``df``,
 with ``trip_id`` and ``transit_availability``, and gives one value per trip in its order.
-free_at_age() and free_in_matsim() flag each trip from its rider's age.
+free_at_age(), free_in_matsim() and free_2017() flag each trip from its rider's age.
 """
 
 
@@ -162,6 +162,53 @@ def free_in_matsim(age, matsim_bus, free_age):
     return (under | (at_free_age & (matsim_bus == 1))).astype(int)
 
 
+# bus_only() flags the trips whose every ride is a bus or tram.
+def bus_only(df, df_rides):
+    """Give 1 where every ride of the trip is a bus or tram, else 0.
+
+    Parameters
+    ----------
+    df_rides : pandas.DataFrame
+        The rides ``mode_choice.routing.transit.time_and_cost`` gives.
+
+    Returns
+    -------
+    pandas.Series
+        1 or 0 per trip, in the order of ``df``; 0 for a trip without rides.
+
+    """
+    is_bus = df_rides["feed"].map(feed_kind) == "bus"
+    only = is_bus.groupby(df_rides["trip_id"]).all()
+    return df["trip_id"].map(only).fillna(False).astype(int)
+
+
+# free_2017() flags the riders of 65 and older on a trip of buses and trams alone.
+def free_2017(age, buses_only, free_age):
+    """Give 1 where a rider of 65 or older rides buses and trams alone, else 0.
+
+    A simplification of TUSSAM's 2017 senior card, free from 65 on its buses and its
+    tram for residents of Sevilla with a monthly income up to 1,800 EUR: this frees
+    every bus, the consortium's too, and asks neither residence nor income.
+
+    Parameters
+    ----------
+    age : pandas.Series
+        Each trip's rider's age.
+    buses_only : pandas.Series
+        1 where every ride is a bus or tram, what bus_only() gives, in the order of
+        ``age``.
+    free_age : dict
+        The config's ``mode_choice_config.adapter.free_age``, whose ``from`` is 65.
+
+    Returns
+    -------
+    pandas.Series
+        1 or 0 per trip, in the order of ``age``.
+
+    """
+    return ((age >= free_age["from"]) & (buses_only == 1)).astype(int)
+
+
 # configure() asks for transit's answer, the riders' ages and the fare settings.
 def configure(context):
     """Ask for transit's answer, the survey, the flat fare and the adapter's fares."""
@@ -192,6 +239,17 @@ def execute(context):
     matsim, matsim_bus = matsim_fare(df, df_rides, tickets_eur)
     df_fares["matsim_fare_EUR"] = matsim.to_numpy()
 
+    # How many trips change operator, which a flat fare charges one ticket; the Metro's
+    # two feeds count as one operator, and so do Renfe's.
+    kind = df_rides["feed"].map(feed_kind)
+    operator = df_rides["feed"].where(kind == "bus", kind)
+    operators = df["trip_id"].map(operator.groupby(df_rides["trip_id"]).nunique())
+    f_transit = df["transit_availability"].astype(bool)
+    print(
+        f"{(operators[f_transit] > 1).sum()} of {f_transit.sum()} trips with transit "
+        "available ride more than one operator"
+    )
+
     # Each trip's rider's age from the prepared survey, its trip's person's; prints how
     # many trips have none.
     survey = context.stage("mode_choice.survey.prepare")
@@ -205,6 +263,8 @@ def execute(context):
     free_age = context.config("mode_choice_config.adapter.free_age")
     df_fares["free_fare_age"] = free_at_age(age, free_age).to_numpy()
     df_fares["free_fare_matsim"] = free_in_matsim(age, matsim_bus, free_age).to_numpy()
-    for column in ["free_fare_age", "free_fare_matsim"]:
+    buses_only = bus_only(df, df_rides)
+    df_fares["free_fare_2017"] = free_2017(age, buses_only, free_age).to_numpy()
+    for column in ["free_fare_age", "free_fare_matsim", "free_fare_2017"]:
         print(f"{df_fares[column].sum()} of {len(df_fares)} trips free: {column}")
     return df_fares.reset_index(drop=True)

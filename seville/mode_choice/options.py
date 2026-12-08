@@ -69,5 +69,12 @@ def declare(config):
             f"younger or {from_age} or older on a trip whose fare a bus or tram "
             "ride sets",
         ),
+        Discount(
+            "2017",
+            f"2017: from {from_age} on bus and tram",
+            r"x^{2017}_{\text{free}}",
+            f"rider is {from_age} or older on a trip of buses and trams alone, a "
+            "simplification of TUSSAM's 2017 senior card",
+        ),
     ]
     return Options("Seville", fares, discounts)
