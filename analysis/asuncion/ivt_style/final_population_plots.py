@@ -34,7 +34,7 @@ HH_LABELS = ["1", "2", "3", "4", "5", "6+"]
 
 def configure(context):
     context.stage("synthesis.output")
-    context.stage("asuncion.ipu.attributed")
+    context.stage("asuncion.synpop.attributed")
     context.stage("asuncion.data.census.population")
     context.stage("asuncion.data.hts.entd.filtered")
     context.config("output_path")
@@ -602,7 +602,7 @@ def execute(context):
     activities = load("activities")
     vehicles = load("vehicles")
 
-    ipu = _prepare_persons(context.stage("asuncion.ipu.attributed").copy())
+    ipu = _prepare_persons(context.stage("asuncion.synpop.attributed").copy())
     hts_households, hts_persons, _ = context.stage("asuncion.data.hts.entd.filtered")
     hts = _prepare_persons(hts_persons.copy())
     census = context.stage("asuncion.data.census.population").copy()

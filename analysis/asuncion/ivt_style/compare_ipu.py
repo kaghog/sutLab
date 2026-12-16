@@ -16,7 +16,7 @@ It is meant to be used for quick checks of the IPU output.
 
 def configure(context):
     context.stage("asuncion.data.census.population")
-    context.stage("asuncion.ipu.attributed")
+    context.stage("asuncion.synpop.attributed")
     context.config("analysis_path")
     context.stage("asuncion.data.hts.entd.filtered")
     context.stage("asuncion.data.census.households")
@@ -56,7 +56,7 @@ def plot_population(context):
     census_population = context.stage("asuncion.data.census.population").copy()
     census_employment = context.stage("asuncion.data.census.employment").copy()
 
-    ipu = context.stage("asuncion.ipu.attributed").copy()
+    ipu = context.stage("asuncion.synpop.attributed").copy()
     _, hts, _ = context.stage("asuncion.data.hts.entd.filtered")
 
     assert ipu["person_id"].is_unique
@@ -130,7 +130,7 @@ def plot_population(context):
 
 def plot_household(context):
     census = context.stage("asuncion.data.census.households").copy()
-    ipu = context.stage("asuncion.ipu.attributed").copy()
+    ipu = context.stage("asuncion.synpop.attributed").copy()
     hts, _, _ = context.stage("asuncion.data.hts.entd.filtered")
     hts = hts.copy()
 

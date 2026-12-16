@@ -7,6 +7,7 @@ working_directory: cache
 # This section defines which parts of the pipeline should be run
 run:
   - synthesis.output
+#  - synpop.validate
 
 #  - analysis.asuncion.ivt_style.compare_ipu
 #  - analysis.asuncion.ivt_style.analysis_gravity
@@ -79,7 +80,7 @@ config:
 
 
 
-  IPU_aggregation_level: "commune_id"
+  synpop_aggregation_level: "commune_id"
   commune_equivalent: "district" # or borough, borough not working right now
 
   education_graduation_age: 
@@ -104,8 +105,11 @@ aliases:
   data.hts.entd.cleaned: asuncion.data.hts.entd.cleaned
   data.hts.entd.reweighted: asuncion.data.hts.entd.reweighted
 
-  synthesis.population.sampled: asuncion.ipu.attributed
-  data.census.filtered: asuncion.ipu.attributed
+  synpop.prepare: asuncion.synpop.prepare
+  synpop.attributed: asuncion.synpop.attributed
+
+  synthesis.population.sampled: asuncion.synpop.attributed
+  data.census.filtered: asuncion.synpop.attributed
   data.spatial.iris: asuncion.data.spatial.iris
   data.spatial.codes: asuncion.entd_codes
 

@@ -2,19 +2,19 @@
 import numpy as np
 
 """
-This stage adds additional attributes to the generated synthetic population from IPU.
+This stage adds additional attributes to the generated synthetic population from synpop.generate.
 """
 
 
 def configure(context):
-    context.stage("asuncion.ipu.population")
+    context.stage("synpop.generate")
     context.stage("asuncion.data.spatial.iris")
     context.stage("asuncion.data.census.population")
     context.config("random_seed")
 
 
 def execute(context):
-    df = context.stage("asuncion.ipu.population").copy()
+    df = context.stage("synpop.generate")["population"].copy()
 
 
 
@@ -24,7 +24,7 @@ def execute(context):
         ["departement_id", "commune_id", "iris_id"]
     ].drop_duplicates()
 
-    print(f"Adding attributes to {len(df):,} persons from IPU...")
+    print(f"Adding attributes to {len(df):,} persons ...")
 
 
     if "departement_id" not in df.columns and "commune_id" in df.columns:
@@ -49,14 +49,6 @@ def execute(context):
             communes_in_dept = df_iris[df_iris["departement_id"] == dept_id][
                 "commune_id"
             ].unique()
-
-            print(df_iris["departement_id"].value_counts())
-
-            print("dept_id")
-            print(dept_id)
-
-            print("COMMUNES IN DEPT")
-            print(len(communes_in_dept))
 
             # Get populations for weighting
             weights = np.array([commune_pop.get(c, 1.0) for c in communes_in_dept])
@@ -111,7 +103,7 @@ def execute(context):
         df["commute_mode"] = np.nan
 
     # Assign unique person and household IDs
-    # Map string household_id from IPU to sequential integers
+    # Map string household_id from synthetic population to sequential integers
     if "household_id" in df.columns:
         unique_hh_ids = df["household_id"].unique()
         hh_id_mapping = dict(zip(unique_hh_ids, range(len(unique_hh_ids))))

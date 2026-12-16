@@ -26,7 +26,7 @@ def configure(context):
     context.config("diagnostics_age_bin", 5)
     context.config("diagnostics_min_effective_n", 30)
     for stage in (
-        "asuncion.data.census.population", "asuncion.ipu.attributed",
+        "asuncion.data.census.population", "asuncion.synpop.attributed",
         "asuncion.data.hts.entd.filtered", "asuncion.data.census.households",
         "asuncion.data.census.employment", "asuncion.data.census.income",
     ):
@@ -876,7 +876,7 @@ def execute(context):
     census_emp = context.stage("asuncion.data.census.employment").copy()
     census_hh = context.stage("asuncion.data.census.households").copy()
     census_inc = context.stage("asuncion.data.census.income").copy()
-    ipu_raw = context.stage("asuncion.ipu.attributed")
+    ipu_raw = context.stage("asuncion.synpop.attributed")
     hts_hh_raw, hts_p_raw, _ = context.stage("asuncion.data.hts.entd.filtered")
 
     qa, tables, catalog = [], {}, []

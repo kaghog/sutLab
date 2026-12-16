@@ -18,7 +18,7 @@ COLORS = {"Census": "#64748b", "IPU": "#2563eb", "HTS": "#ea580c"}
 def configure(context):
     context.stage("asuncion.data.census.population")
     context.stage("asuncion.data.census.income")
-    context.stage("asuncion.ipu.attributed")
+    context.stage("asuncion.synpop.attributed")
     context.stage("asuncion.data.hts.entd.filtered")
     context.config("analysis_path")
 
@@ -132,7 +132,7 @@ def execute(context):
 
     census = context.stage("asuncion.data.census.population").copy()
     census_income = context.stage("asuncion.data.census.income").copy()
-    ipu = context.stage("asuncion.ipu.attributed").copy()
+    ipu = context.stage("asuncion.synpop.attributed").copy()
     hts_hh, hts, _ = context.stage("asuncion.data.hts.entd.filtered")
     hts_hh = hts_hh.copy()
     hts = hts.copy()
