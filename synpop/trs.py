@@ -104,7 +104,7 @@ def household_aware_trs(
                 selected_hh_ids = np.random.choice(
                     candidates[household_id_col],
                     size=n_sample,
-                    replace=True,  # Allow same HH to be sampled multiple times
+                    replace=False,  # Allow same HH to be sampled multiple times
                     p=probs,
                 )
 
