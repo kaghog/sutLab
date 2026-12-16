@@ -1,29 +1,157 @@
+"""Shared household calibration and integerisation."""
 import random
 import time
-import warnings
-from collections import defaultdict
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional
 
 import numpy as np
 import pandas as pd
+from scipy.sparse import csr_matrix
 
-from .household_raking import fit_household_weights
+from .entropy import solve_entropy
+from .ipu import solve_ipu
+
+
+def build_problem(df, census_targets, household_id_col="household_id",
+                  household_vars=("household_category",),
+                  initial_weight_col="household_weight"):
+    """Build the same frequency matrix and initial weights for either solver."""
+    if df.empty:
+        raise ValueError("Cannot calibrate an empty population")
+    if household_id_col not in df or initial_weight_col not in df:
+        raise ValueError("Missing household identifier or initial household weight")
+    if df[household_id_col].isna().any():
+        raise ValueError("Null household identifiers")
+
+    group_indices, households = pd.factorize(df[household_id_col], sort=False)
+    H = len(households)
+    n_people = len(df)
+    seed = pd.to_numeric(df[initial_weight_col], errors="coerce").to_numpy(float)
+    if not np.isfinite(seed).all() or (seed <= 0).any():
+        raise ValueError("Initial household expansion weights must be finite and positive")
+    household_weights = (
+        np.bincount(group_indices, weights=seed, minlength=H) /
+        np.bincount(group_indices, minlength=H)
+    )
+    # All members of a donor household must share its survey weight.
+    if np.any(abs(seed - household_weights[group_indices]) > 1e-6 * np.maximum(1, seed)):
+        raise ValueError("Person records from one household have differing seed weights")
+    w0 = household_weights
+    if not census_targets:
+        raise ValueError("No census targets")
+    # Normalize the survey expansion factors to the target sampled household count.
+    hh_targets = [census_targets[v] for v in household_vars if v in census_targets]
+    if hh_targets:
+        total_hh = float(sum(hh_targets[0].values()))
+        if np.isfinite(total_hh) and total_hh > 0:
+            w0 = w0 * (total_hh / w0.sum())
+
+    rows, targets, descriptions = [], [], []
+    hh_sizes = np.bincount(group_indices, minlength=H)
+
+    for var, categories in census_targets.items():
+        if var in ("total_households", "total_population"):
+            vals = categories.values() if isinstance(categories, dict) else [categories]
+            values = list(vals)
+            if len(values) != 1:
+                raise ValueError(f"{var} must contain exactly one target")
+            row = np.ones(H) if var == "total_households" else hh_sizes.astype(float)
+            target = float(values[0])
+            if not np.isfinite(target) or target < 0:
+                raise ValueError(f"Invalid target for {var}: {target}")
+            rows.append(row)
+            targets.append(target)
+            descriptions.append((var, "total"))
+            continue
+        if var not in df:
+            raise ValueError(f"Margin variable {var!r} is missing")
+        if not isinstance(categories, dict):
+            raise ValueError(f"Margin {var!r} must map categories to target counts")
+        if df[var].isna().any():
+            raise ValueError(f"Missing category in margin variable {var!r}")
+        values = df[var].tolist()
+        if var in household_vars:
+            # Require household-level categories to be constant across members.
+            first_by_hh = {}
+            for h, cat in zip(group_indices, values):
+                if h in first_by_hh and first_by_hh[h] != cat:
+                    raise ValueError(f"Household-level variable {var} differs within a household")
+                first_by_hh[h] = cat
+            values_by_hh = [first_by_hh[h] for h in range(H)]
+        for category, value in categories.items():
+            target = float(value)
+            if not np.isfinite(target) or target < 0:
+                raise ValueError(f"Invalid target for {var}={category}: {value}")
+            if var in household_vars:
+                row = np.fromiter((v == category for v in values_by_hh), dtype=float, count=H)
+            else:
+                match = np.fromiter((v == category for v in values), dtype=bool, count=n_people)
+                row = np.bincount(group_indices[match], minlength=H).astype(float)
+            if row.sum() == 0:
+                if target > 0:
+                    raise ValueError(f"Positive census target has zero seed coverage: {var}={category}: {target}")
+                continue
+            rows.append(row)
+            targets.append(target)
+            descriptions.append((var, category))
+
+    if not rows:
+        raise ValueError("No valid margins to calibrate")
+    A = csr_matrix(np.stack(rows, axis=0))
+    t = np.asarray(targets, dtype=float)
+    return A, t, w0, group_indices, tuple(descriptions)
+
+
+def normalize_method(method):
+    if not isinstance(method, str) or method.lower() not in ("ipu", "entropy", "max_entropy"):
+        raise ValueError("population_calibration_method must be 'ipu' or 'entropy' ('max_entropy' alias)")
+    return "entropy" if method.lower() == "max_entropy" else method.lower()
+
+
+def fit_household_weights(df, census_targets, household_id_col="household_id",
+                          household_vars=("household_category",),
+                          initial_weight_col="household_weight", max_iterations=1000,
+                          tolerance=1e-5, verbose=False, method="entropy"):
+    """Calibrate one weight per household and assign it to every member."""
+    method = normalize_method(method)
+    if isinstance(max_iterations, bool) or int(max_iterations) != max_iterations or max_iterations < 1:
+        raise ValueError("max_iterations must be a positive integer")
+    if not np.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("tolerance must be finite and positive")
+    A, t, w0, group_indices, descriptions = build_problem(
+        df, census_targets, household_id_col, household_vars, initial_weight_col
+    )
+    options = dict(max_iterations=int(max_iterations), tolerance=float(tolerance), verbose=verbose)
+    if method == "ipu":
+        w = solve_ipu(A, t, w0, descriptions, **options)
+    else:
+        w = solve_entropy(A, t, w0, descriptions, **options)
+    if not np.isfinite(w).all() or (w < 0).any() or not np.any(w > 0):
+        raise ValueError(f"{method} produced invalid or all-zero household weights")
+    result = df.copy()
+    result["weight"] = w[group_indices]
+    scaled = np.abs(np.asarray(A @ w).reshape(-1) - t) / np.maximum(1.0, t)
+    result.attrs["calibration"] = {
+        "method": method,
+        "mean_scaled_error": float(scaled.mean()),
+        "max_scaled_error": float(scaled.max()),
+        "targets_met": bool(scaled.max() <= tolerance),
+    }
+    return result
 
 
 class PopulationSynthesis:
-    """
-    Enhanced Population Synthesis Pipeline with Household Structure Preservation
-    """
+    """Household calibration and category-stratified integerisation."""
 
     def __init__(
         self,
-        max_iterations: int,  # = 300,
-        tolerance: float,  # = 1e-5,
-        random_seed: Optional[int],  # = 42,
-        verbose: bool,  #  = True,
+        max_iterations: int,
+        tolerance: float,
+        random_seed: Optional[int],
+        verbose: bool,
         household_id_col: str = "household_id",
         person_id_col: str = "person_id",
         household_vars: List[str] = None,
+        calibration_method: str = "entropy",
     ):
         self.max_iterations = max_iterations
         self.tolerance = tolerance
@@ -32,6 +160,7 @@ class PopulationSynthesis:
         self.person_id_col = person_id_col
 
         self.household_vars = household_vars if household_vars else []
+        self.calibration_method = normalize_method(calibration_method)
 
         if random_seed is not None:
             np.random.seed(random_seed)
@@ -48,100 +177,10 @@ class PopulationSynthesis:
                 f"Time for {step_name}: {self._performance_stats[step_name]:.2f} seconds"
             )
 
-    def _validate_inputs(
-        self, df: pd.DataFrame, census_targets: Dict[str, Dict[str, int]]
+    def calibrate_weights(
+        self, df, census_targets, initial_weight_col="household_weight", method=None,
     ):
-        """Enhanced validation including household structure checks."""
-        if df.empty:
-            raise ValueError("Input dataframe is empty!")
-
-        if self.household_id_col not in df.columns:
-            raise ValueError(f"HH ID {self.household_id_col} missing.")
-
-        if not census_targets:
-            raise ValueError("Census targets dictionary is empty!")
-
-        # Check for missing columns (skip special total constraints)
-        special_constraints = ["total_households", "total_population"]
-        missing_vars = [
-            var
-            for var in census_targets.keys()
-            if var not in df.columns and var not in special_constraints
-        ]
-        if missing_vars:
-            raise ValueError(f"Missing variables in dataframe: {missing_vars}")
-
-    def _analyze_household_structure(self, df: pd.DataFrame) -> Dict:
-        """Analyze the original household structure to preserve it during synthesis."""
-        household_analysis = {}
-
-        # Group by household
-        household_groups = df.groupby(self.household_id_col)
-
-        # Calculate household sizes
-        household_sizes = household_groups.size()
-        household_analysis["size_distribution"] = (
-            household_sizes.value_counts().sort_index()
-        )
-        household_analysis["avg_size"] = household_sizes.mean()
-
-        if self.verbose:
-            print("\nHousehold Structure Analysis:")
-            print(f"   Total households: {len(household_sizes):,}")
-            print(f"   Average household size: {household_analysis['avg_size']:.2f}")
-            print(
-                f"   Size distribution: {dict(household_analysis['size_distribution'])}"
-            )
-
-        return household_analysis
-
-    def _check_missing_categories(
-        self, df: pd.DataFrame, census_targets: Dict[str, Dict[str, int]]
-    ) -> Dict[str, List[str]]:
-        """Identify categories in census targets that are missing in the synthetic pool."""
-        missing = defaultdict(list)
-
-        for var, target_cats in census_targets.items():
-            if var not in df.columns:
-                missing[var] = list(target_cats.keys())
-                continue
-
-            present_cats = set(df[var].dropna().unique())
-            missing_cats = set(target_cats.keys()) - present_cats
-
-            if missing_cats:
-                missing[var] = list(missing_cats)
-
-        return dict(missing)
-
-    def _create_category_masks(self, df: pd.DataFrame, census_targets: Dict) -> Dict:
-        """Pre-compute boolean masks for each category of each variable."""
-        masks = {}
-
-        for var, categories in census_targets.items():
-            if var not in df.columns:
-                continue
-
-            masks[var] = {}
-
-            for category in categories.keys():
-                masks[var][category] = (df[var] == category).values
-
-        return masks
-
-    def ipu_raking(
-        self,
-        df: pd.DataFrame,
-        census_targets: Dict[str, Dict[str, int]],
-        initial_weight_col: str = "household_weight",
-    ) -> pd.DataFrame:
-        """Calibrate ONE weight per household using household member-count margins.
-
-        Unlike the old implementation this cannot assign different IPU weights
-        to different people in the same household, so whole-household TRS
-        preserves the fitted marginals in expectation.
-        """
-        self._validate_inputs(df, census_targets)
+        """Dispatch to the selected household-level calibration solver."""
         return fit_household_weights(
             df, census_targets,
             household_id_col=self.household_id_col,
@@ -150,124 +189,8 @@ class PopulationSynthesis:
             max_iterations=self.max_iterations,
             tolerance=self.tolerance,
             verbose=self.verbose,
+            method=self.calibration_method if method is None else method,
         )
-
-    def generalized_raking(
-        self,
-        df: pd.DataFrame,
-        census_targets: Dict[str, Dict[str, int]],
-        area_id: Optional[str] = None,
-    ) -> pd.DataFrame:
-        """Household-aware generalized raking that maintains household structures."""
-        start_time = time.time()
-
-        # Validate inputs
-        self._validate_inputs(df, census_targets)
-
-        # Create working copy
-        df_work = df.copy()
-
-        # Initialize household-level weights
-        household_weights = pd.Series(
-            1.0, index=df_work[self.household_id_col].unique()
-        )
-        df_work["weight"] = df_work[self.household_id_col].map(household_weights)
-
-        if self.verbose:
-            area_msg = f" for {area_id}" if area_id else ""
-            # Total target population calculation (sums the first category to get this value)
-            total_target = sum(
-                census_targets.get(list(census_targets.keys())[0], {}).values()
-            )
-            print(f"\nStarting household-aware raking{area_msg}...")
-            print(f"Total target population: {total_target:,}")
-
-        missing = self._check_missing_categories(df_work, census_targets)
-        for var, missing_cats in missing.items():
-            if missing_cats:
-                warnings.warn(f"Variable '{var}' missing categories: {missing_cats}")
-
-        masks = self._create_category_masks(df_work, census_targets)
-        weights = df_work["weight"].values  # Iterative adjustment loop
-
-        current_lr = 0.2
-
-        for iteration in range(1, self.max_iterations + 1):
-            max_adjustment = 0.0
-
-            if iteration > 1 and iteration % 25 == 0:
-                current_lr = min(1.0, current_lr + 0.1)
-
-            for var_name, target_categories in census_targets.items():
-                if var_name not in masks and var_name not in [
-                    "total_households",
-                    "total_population",
-                ]:
-                    continue
-
-                for category, target_count in target_categories.items():
-                    # Handle special total constraints
-                    if var_name == "total_households":
-                        # Use sum of household weights, not count of households
-                        # Fast approach: get first occurrence of each household
-                        df_work["_temp_weight"] = weights
-                        hh_first = df_work.drop_duplicates(
-                            subset=self.household_id_col, keep="first"
-                        )
-                        current_sum = hh_first["_temp_weight"].sum()
-                        mask = None
-                    elif var_name == "total_population":
-                        current_sum = weights.sum()
-                        mask = None
-                    else:
-                        if category not in masks[var_name]:
-                            continue
-                        mask = masks[var_name][category]
-                        current_sum = weights[mask].sum()
-
-                    if current_sum == 0:
-                        continue
-
-                    adjustment_factor = (target_count / current_sum) ** current_lr
-
-                    is_household_var = var_name in self.household_vars
-
-                    if is_household_var or var_name in [
-                        "total_households",
-                        "total_population",
-                    ]:
-                        if var_name in ["total_households", "total_population"]:
-                            weights[:] *= adjustment_factor
-                        else:
-                            affected_households = df_work.loc[
-                                mask, self.household_id_col
-                            ].unique()
-                            affected_households_mask = df_work[
-                                self.household_id_col
-                            ].isin(affected_households)
-                            weights[affected_households_mask] *= adjustment_factor
-                    else:
-                        weights[mask] *= adjustment_factor
-
-                    max_adjustment = max(max_adjustment, abs(adjustment_factor - 1.0))
-
-            if self.verbose and (iteration <= 5 or iteration % 25 == 0):
-                print(
-                    f"  Iteration {iteration:3d}: max adjustment = {max_adjustment:.6f}"
-                )
-
-            if max_adjustment < self.tolerance:
-                if self.verbose:
-                    print(f"Converged after {iteration} iterations")
-                break
-        else:
-            warnings.warn(
-                f"Raking did not converge within {self.max_iterations} iterations."
-            )
-
-        df_work["weight"] = weights
-        self._log_performance("Household-Aware Raking", start_time)
-        return df_work
 
     def integerize_weights(
         self, weighted_df: pd.DataFrame, department_id: str = None
@@ -425,70 +348,3 @@ class PopulationSynthesis:
 
         self._log_performance("Category-Stratified TRS", start_time)
         return replicated_df
-
-    def run_pipeline(
-        self,
-        df: pd.DataFrame,
-        census_targets: Dict[str, Dict[str, int]],
-        method: str = "ipu",
-        area_id: Optional[str] = None,
-    ) -> Tuple[pd.DataFrame, pd.DataFrame]:
-        """Run the enhanced household-aware synthesis pipeline."""
-        pipeline_start = time.time()
-
-        print("\nStarting Household-Aware Population Synthesis")
-        print("=" * 60)
-        print(type(df))
-        print(
-            f"Loaded {len(df):,} records from {len(df[self.household_id_col].unique()):,} households"
-        )
-
-        if method == "ipu":
-            weighted_df = self.ipu_raking(df, census_targets)
-            final_df = self.integerize_weights(weighted_df)
-        else:
-            weighted_df = self.generalized_raking(df, census_targets, area_id)
-            final_df = self.household_aware_trs(weighted_df)
-
-        print(
-            f"Household-aware pipeline complete in {time.time() - pipeline_start:.2f}s"
-        )
-        return weighted_df, final_df
-
-    def diagnostic_check(
-        self,
-        df: pd.DataFrame,
-        census_targets: Dict[str, Dict[str, int]],
-        stage: str = "Post-processing",
-    ) -> None:
-        """Enhanced diagnostic check including household structure validation."""
-        print(f"\nHousehold-Aware Diagnostic Check ({stage})")
-        print("=" * 60)
-
-        for var_name, target_cats in census_targets.items():
-            if var_name not in df.columns:
-                print(f"Variable '{var_name}' missing in data")
-                continue
-
-            print(f"\n=== {var_name.upper()} ===")
-            abs_errors = []
-
-            for category, target_val in target_cats.items():
-                actual_val = (
-                    df[df[var_name] == category]["weight"].sum()
-                    if "weight" in df.columns
-                    else (df[var_name] == category).sum()
-                )
-
-                abs_err = abs(target_val - actual_val)
-                rel_err = abs_err / target_val * 100 if target_val != 0 else 0
-                abs_errors.append(rel_err)
-
-                print(
-                    f"{category:<15} Target: {target_val:10,.0f}  "
-                    f"Actual: {actual_val:10,.0f}  "
-                    f"AbsErr: {abs_err:6,.0f}  RelErr%: {rel_err:5.2f}"
-                )
-
-            overall_abs_error_pct = np.mean(abs_errors) if abs_errors else 0
-            print(f"Overall Abs Error (rounded): {overall_abs_error_pct:.2f}")

@@ -1,13 +1,8 @@
-import traceback
-
+"""Calibrate and integerise the synthetic population for each area."""
 import numpy as np
 import pandas as pd
 
-from .synthesis import PopulationSynthesis
-
-"""
-This stage ..
-"""
+from .synthesis import PopulationSynthesis, normalize_method
 
 
 def configure(context):
@@ -18,6 +13,7 @@ def configure(context):
     context.config("ipu_max_iterations", 1000)
     context.config("ipu_tolerance", 1e-5)
     context.config("ipu_apply_trs", True)
+    context.config("population_calibration_method", "entropy")
     context.config("processes")
 
     context.config("IPU_aggregation_level")
@@ -29,7 +25,7 @@ POP_AGE_CLASSES = [
 
 def execute(context):
     census_targets_by_dept = context.stage("asuncion.ipu.prepare")
-    df_households_hts, df_persons_hts, df_trips_hts = context.stage(
+    df_households_hts, df_persons_hts, _ = context.stage(
         "asuncion.data.hts.entd.filtered"
     )
 
@@ -69,9 +65,6 @@ def execute(context):
     print(
         f"HTS seed population: {len(hts_df):,} persons from {len(df_households_hts):,} households"
     )
-    print(f"Processing {len(census_targets_by_dept)} departements...")
-
-
 
 
     # Configuration
@@ -80,6 +73,8 @@ def execute(context):
     max_iterations = context.config("ipu_max_iterations")
     tolerance = context.config("ipu_tolerance")
     random_seed = context.config("random_seed")
+    calibration_method = normalize_method(context.config("population_calibration_method"))
+    aggregation_level = context.config("IPU_aggregation_level")
 
     # Prepare parallel batches
     departements = sorted(census_targets_by_dept.keys())
@@ -95,13 +90,13 @@ def execute(context):
         }
         batches.append((batch_targets, random_seeds[batch_idx]))
 
-    # Run IPU in parallel
+    # Calibrate household weights in parallel
     print(
-        f"Running IPU on {len(batches)} parallel batches for {len(departements)} departements..."
+        f"Running {calibration_method} on {len(batches)} parallel batches for {len(departements)} departements..."
     )
     final_population_list = []
 
-    with context.progress(label="Running IPU by departement", total=len(departements)):
+    with context.progress(label=f"Running {calibration_method} by departement", total=len(departements)):
         with context.parallel(
             processes=min(processes, len(batches)),
             data=dict(
@@ -109,17 +104,19 @@ def execute(context):
                 apply_trs=apply_trs,
                 max_iterations=max_iterations,
                 tolerance=tolerance,
+                calibration_method=calibration_method,
+                aggregation_level=aggregation_level,
             ),
         ) as parallel:
             for batch_result in parallel.imap_unordered(process_ipu_batch, batches):
                 final_population_list.extend(batch_result)
 
-    # Combine all departements
+    # Combine all areas
     if final_population_list:
         full_synthetic_pop = pd.concat(final_population_list, ignore_index=True)
 
         print(f"\n{'=' * 70}")
-        print("IPU SYNTHESIS COMPLETE")
+        print(f"{calibration_method.upper()} SYNTHESIS COMPLETE")
         print(f"{'=' * 70}")
         print(f"Total synthetic population: {len(full_synthetic_pop):,} persons")
         print(f"Total households: {full_synthetic_pop['household_id'].nunique():,}")
@@ -142,9 +139,10 @@ def process_ipu_batch(context, arguments):
     apply_trs = context.data("apply_trs")
     max_iterations = context.data("max_iterations")
     tolerance = context.data("tolerance")
+    calibration_method = context.data("calibration_method")
+    aggregation_level = context.data("aggregation_level")
 
-    # Initialize synthesis engine
-    # Define which variables are Household level vs Person level
+    # Household-level calibration variables.
     household_vars = ["household_category", "aggregation_unit"]
 
     synthesizer = PopulationSynthesis(
@@ -155,6 +153,7 @@ def process_ipu_batch(context, arguments):
         person_id_col="person_id",
         household_vars=household_vars,
         verbose=False,
+        calibration_method=calibration_method,
     )
 
     batch_results = []
@@ -162,8 +161,7 @@ def process_ipu_batch(context, arguments):
     for dept_id in sorted(census_targets_by_dept.keys()):
         dept_targets = census_targets_by_dept[dept_id]
 
-        # Prepare Census Targets for this Zone
-        # We need a dictionary: {'age_class': {0: 50, 6: 30...}, 'household_category': {1: 20...}}
+        # Preserve the supplied calibration margin order.
         census_targets = {}
 
         # A joint employment × age × sex margin contains both the workforce
@@ -171,7 +169,7 @@ def process_ipu_batch(context, arguments):
         # separate marginal constraints: those cannot enforce employment.
         census_targets["employment_age_sex"] = dept_targets["employment"]
 
-        # 2. Household category constraints (household-level)
+        # Household-size and donor-origin constraints.
         census_targets["household_category"] = dept_targets["household_category"]
 
         census_targets["aggregation_unit"] = dept_targets["aggregation_unit"]
@@ -187,36 +185,20 @@ def process_ipu_batch(context, arguments):
         if "total_population" in dept_targets:
             census_targets["total_population"] = dept_targets["total_population"]
 
-        # Run IPU
-        # OPTION 1: Use Global Seed (Recommended for small zones)
-        # We use the entire HTS as the pool, but we reset weights to the initial survey weights
+        # Each area starts from the full HTS donor pool and original survey weights.
         try:
-            weighted_df = synthesizer.ipu_raking(
+            weighted_df = synthesizer.calibrate_weights(
                 df=hts_df,
                 census_targets=census_targets,
                 initial_weight_col="household_weight",
             )
 
-            # Debug: check weight distribution after raking
-            hh_weights = weighted_df.groupby("household_id")["weight"].first()
-            target_hh = sum(dept_targets["household_category"].values())
-            if dept_id in ["011", "101"]:  # Sample small and large departments
-                print(f"\nDept {dept_id} raking output:")
-                print(f"  Target HH: {target_hh}")
-                print(f"  Weight sum: {hh_weights.sum():.1f}")
-                print(
-                    f"  Weight stats: min={hh_weights.min():.4f}, max={hh_weights.max():.2f}, mean={hh_weights.mean():.4f}, median={hh_weights.median():.4f}"
-                )
-                print(
-                    f"  HH with weight >= 1.0: {(hh_weights >= 1.0).sum()} ({(hh_weights >= 1.0).sum() / len(hh_weights) * 100:.1f}%)"
-                )
-                print(
-                    f"  HH with weight < 0.1: {(hh_weights < 0.1).sum()} ({(hh_weights < 0.1).sum() / len(hh_weights) * 100:.1f}%)"
-                )
+            diagnostics = weighted_df.attrs["calibration"]
+            print(f"{calibration_method} area {dept_id}: "
+                  f"mean scaled error={diagnostics['mean_scaled_error']:.2%}, "
+                  f"max scaled error={diagnostics['max_scaled_error']:.2%}, "
+                  f"targets met={diagnostics['targets_met']}")
 
-
-            # The household-weighted and person-weighted rates must now use
-            # the same household weights; each person still contributes once.
             weighted_employment = np.average(
                 weighted_df["employed"].astype(float),
                 weights=weighted_df["weight"],
@@ -225,9 +207,9 @@ def process_ipu_batch(context, arguments):
                                   in dept_targets["employment"].items() if employed)
             target_people = sum(float(v) for (sex, age), v
                                 in dept_targets["age_sex"].items())
-            print(f"IPU area {dept_id}: census employed "
+            print(f"{calibration_method} area {dept_id}: census employed "
                   f"{target_employed / target_people:.2%}, "
-                  f"weighted IPU {weighted_employment:.2%}")
+                  f"weighted {calibration_method} {weighted_employment:.2%}")
 
             # Integerize (Create Synthetic Population)
             if apply_trs:
@@ -246,36 +228,32 @@ def process_ipu_batch(context, arguments):
                 final_hh = final_df["household_id"].nunique()
 
                 print(f"\nDepartment {dept_id}")
-                print(f"{'':20s} {'Census':>12s} {'IPU':>12s} {'Final':>12s}")
+                print(f"{'':20s} {'Census':>12s} {calibration_method:>12s} {'Final':>12s}")
                 print(f"{'Population':20s} {target_pop:12.0f} {weighted_pop:12.0f} {final_pop:12d}")
                 print(f"{'Households':20s} {target_hh:12.0f} {weighted_hh:12.0f} {final_hh:12d}")
 
-                print(f"IPU population error: {(weighted_pop / target_pop - 1) * 100:+.2f}%")
+                print(f"{calibration_method} population error: {(weighted_pop / target_pop - 1) * 100:+.2f}%")
                 print(f"Final population error: {(final_pop / target_pop - 1) * 100:+.2f}%")
 
                 final_employment = final_df["employed"].astype(float).mean()
-                print(f"IPU area {dept_id}: final integerized employed "
+                print(f"{calibration_method} area {dept_id}: final integerized employed "
                       f"{final_employment:.2%}")
-                # Debug: check TRS output
-                target_hh = sum(dept_targets["household_category"].values())
-                actual_hh = final_df["household_id"].nunique()
-                if actual_hh < target_hh * 0.5:  # Less than 50% of target
+                if final_hh < target_hh * 0.5:  # Less than 50% of target
                     print(
-                        f"WARNING: Dept {dept_id} TRS under-generated: target={target_hh}, actual={actual_hh} ({actual_hh / target_hh * 100:.1f}%)"
+                        f"WARNING: Dept {dept_id} TRS under-generated: target={target_hh}, actual={final_hh} ({final_hh / target_hh * 100:.1f}%)"
                     )
             else:
                 final_df = weighted_df.copy()
 
             # Add departement ID to result
-            final_df[context.config('IPU_aggregation_level')] = dept_id
+            final_df[aggregation_level] = dept_id
 
             batch_results.append(final_df)
             context.progress.update()
 
         except Exception as e:
-            print(f"ERROR in departement {dept_id}: {str(e)}")
-
-            traceback.print_exc()
-            continue
+            raise RuntimeError(
+                f"{calibration_method} calibration/synthesis failed in area {dept_id}: {e}"
+            ) from e
 
     return batch_results
