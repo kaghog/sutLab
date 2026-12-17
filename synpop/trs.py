@@ -5,9 +5,11 @@ import pandas as pd
 
 def household_aware_trs(
     weighted_df: pd.DataFrame, area_id=None, household_id_col="household_id",
-    category_col="household_category", verbose=False
+    category_col="household_category", verbose=False, replace=False
 ) -> pd.DataFrame:
     """Category-stratified household-aware TRS that replicates by household category."""
+    if not isinstance(replace, (bool, np.bool_)):
+        raise ValueError("replace must be a Boolean")
     if verbose:
         print("\nConverting household weights to integers (stratified by size)...")
 
@@ -94,6 +96,7 @@ def household_aware_trs(
         current_count = category_hhs["int_weight"].sum()
         needed_count = target_for_category - current_count
 
+        sampled_count = 0
         if needed_count > 0:
             candidates = category_hhs[category_hhs["frac_weight"] > 0].copy()
             if not candidates.empty:
@@ -101,13 +104,19 @@ def household_aware_trs(
                 probs = candidates["frac_weight"] / candidates["frac_weight"].sum()
                 n_sample = needed_count  # Sample exactly what we need
 
+                if not replace and n_sample > len(candidates):
+                    raise ValueError(
+                        f"TRS category {category}: cannot sample {n_sample} households "
+                        f"without replacement from {len(candidates)} fractional candidates"
+                    )
                 selected_hh_ids = np.random.choice(
                     candidates[household_id_col],
                     size=n_sample,
-                    replace=False,  # Allow same HH to be sampled multiple times
+                    replace=replace,  # With replacement permits repeated fractional selections
                     p=probs,
                 )
 
+                sampled_count = len(selected_hh_ids)
                 for hh_id in selected_hh_ids:
                     hh_persons = df_work[
                         df_work[household_id_col] == hh_id
@@ -120,9 +129,7 @@ def household_aware_trs(
 
         if verbose:
             category_label = str(category)
-            actual_count = current_count + min(
-                needed_count, len(category_hhs[category_hhs["frac_weight"] > 0])
-            )
+            actual_count = current_count + sampled_count
             print(
                 f"     category {category_label}: target={target_for_category}, seed={len(category_hhs):>5,}, output={actual_count:>6,}"
             )

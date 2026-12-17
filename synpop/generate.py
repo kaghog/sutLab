@@ -15,6 +15,7 @@ def configure(context):
     context.config("synpop_max_iterations", 1000)
     context.config("synpop_tolerance", 1e-5)
     context.config("synpop_apply_trs", True)
+    context.config("synpop_trs_replace", True)
 
 
 def execute(context):
@@ -22,6 +23,9 @@ def execute(context):
     prepared = context.stage("synpop.prepare")
     method = normalize_method(context.config("population_calibration_method"))
     apply_trs = context.config("synpop_apply_trs")
+    trs_replace = context.config("synpop_trs_replace")
+    if not isinstance(trs_replace, bool):
+        raise ValueError("synpop_trs_replace must be a Boolean (true or false)")
     processes = context.config("processes")
 
     # Assign random seeds independently of the parallel batch allocation.
@@ -40,11 +44,15 @@ def execute(context):
     print(f"Seed population: {len(donors):,} persons from {donors[hh_col].nunique():,} households")
     print(f"Running {method} on {len(batches)} parallel batches for {len(areas)} areas...")
 
+    if apply_trs:
+        print(f"TRS sampling: {'with' if trs_replace else 'without'} replacement")
+
     # Run the synthesis in parallel, with progress reporting.
     populations, weighted_counts = {}, {}
     with context.progress(label=f"Running {method} by area", total=len(areas)):
         with context.parallel(processes=len(batches), data=dict(
-            prepared=prepared, apply_trs=apply_trs, method=method, area_seeds=area_seeds,
+            prepared=prepared, apply_trs=apply_trs, trs_replace=trs_replace,
+            method=method, area_seeds=area_seeds,
             max_iterations=context.config("synpop_max_iterations"),
             tolerance=context.config("synpop_tolerance"),
         )) as parallel:
@@ -74,6 +82,7 @@ def process_batch(context, arguments):
     area_col = prepared["area_id_column"]
     method = context.data("method")
     apply_trs = context.data("apply_trs")
+    trs_replace = context.data("trs_replace")
     # Order matters for the initial weight normalisation. Metadata insertion
     # order declares the household margins; reserved totals are not margins.
     household_vars = [name for name, definition in definitions.items()
@@ -104,7 +113,8 @@ def process_batch(context, arguments):
                   f"targets met={diagnostics['targets_met']}")
             counts = count_distributions(weighted, area_references(prepared, area), definitions, hh_col)
             final = household_aware_trs(weighted, area_id=area, household_id_col=hh_col,
-                                        category_col=prepared["trs_category_column"]) if apply_trs else weighted.copy()
+                                        category_col=prepared["trs_category_column"],
+                                        replace=trs_replace) if apply_trs else weighted.copy()
             final[area_col] = area
             results.append((area, final, counts))
             context.progress.update()
