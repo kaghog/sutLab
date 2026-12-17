@@ -27,7 +27,7 @@ RUN_CONFIG_KEYS = (
     "processes", "hts", "sampling_rate", "acquisition_sample_size",
     "random_seed", "data_path", "output_path", "output_prefix",
     "analysis_path", "pipeline_crs", "work_assignment_method",
-    "IPU_aggregation_level", "commune_equivalent", "home_location_sampling",
+    "synpop_aggregation_level", "commune_equivalent", "home_location_sampling",
     "mode_choice", "matching_attributes", "education_assignment_method",
 )
 

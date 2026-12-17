@@ -33,7 +33,7 @@ def configure(context):
     context.config("matching_minimum_observations", 20)
     context.config("matching_attributes", DEFAULT_MATCHING_ATTRIBUTES)
     context.config("age_matching_bins", DEFAULT_AGE_BOUNDARIES)
-    context.config("IPU_aggregation_level")
+    context.config("synpop_aggregation_level")
     context.config("commune_equivalent")
 
     context.stage("synthesis.population.sampled")
@@ -200,7 +200,7 @@ def execute(context):
         df_source["any_vehicles"] = (df_source["number_of_cars"] > 0) | (df_source["number_of_motorbikes"] > 0)
 
     if "district_id" in columns:
-        assert context.config("IPU_aggregation_level") == "commune_id"
+        assert context.config("synpop_aggregation_level") == "commune_id"
         assert context.config("commune_equivalent") == "district"
         df_target["district_id"] = df_target["commune_id"]
         df_source = df_source.rename(columns={"hts_household_district_id": "district_id"})
