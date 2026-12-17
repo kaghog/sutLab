@@ -10,6 +10,7 @@ from .trs import household_aware_trs
 def configure(context):
     context.stage("synpop.prepare")
     context.config("random_seed", 42)
+    context.config("synpop_seed_mode", "area")
     context.config("processes")
     context.config("population_calibration_method", "entropy")
     context.config("synpop_max_iterations", 1000)
@@ -28,22 +29,36 @@ def execute(context):
         raise ValueError("synpop_trs_replace must be a Boolean (true or false)")
     processes = context.config("processes")
 
-    # Assign random seeds independently of the parallel batch allocation.
+    seed_mode = context.config("synpop_seed_mode")
+    if seed_mode not in ("area", "batch"):
+        raise ValueError("synpop_seed_mode must be 'area' or 'batch'")
+
+    # Sort areas before allocating batches and random seeds.
     areas = sorted(prepared["targets"])
     if not areas or processes < 1:
         raise ValueError("Population generation requires at least one area and process")
-    seeds = np.random.RandomState(context.config("random_seed")).randint(2**32, size=len(areas), dtype=np.uint32)
-    area_seeds = dict(zip(areas, seeds))
 
     # Split areas into batches for parallel processing.
     area_batches = np.array_split(np.arange(len(areas)), min(processes, len(areas)))
     batches = [[areas[i] for i in batch] for batch in area_batches]
+
+    rng = np.random.RandomState(context.config("random_seed"))
+    if seed_mode == "batch":
+        # Legacy sequence: one seed in [0, 10000) per batch.
+        batch_seeds = rng.randint(10000, size=len(batches))
+        area_seeds = {}
+    else:
+        # Current sequence: one seed per area, independent of process count.
+        area_seeds = dict(zip(areas, rng.randint(2**32, size=len(areas), dtype=np.uint32)))
+        batch_seeds = [None] * len(batches)
+    batches = list(zip(batches, batch_seeds))
 
     donors = prepared["donors"]
     hh_col = prepared["household_id_column"]
     print(f"Seed population: {len(donors):,} persons from {donors[hh_col].nunique():,} households")
     print(f"Running {method} on {len(batches)} parallel batches for {len(areas)} areas...")
 
+    print(f"Random seeding: per {seed_mode}")
     if apply_trs:
         print(f"TRS sampling: {'with' if trs_replace else 'without'} replacement")
 
@@ -74,7 +89,7 @@ def execute(context):
 
 def process_batch(context, arguments):
     # Unpack arguments and context data for parallel processing of a batch of areas.
-    areas = arguments
+    areas, batch_seed = arguments
     area_seeds = context.data("area_seeds")
     prepared = context.data("prepared")
     definitions = prepared["target_definitions"]
@@ -90,12 +105,17 @@ def process_batch(context, arguments):
 
     # Run the synthesis for each area in the batch, with progress reporting.
     results = []
+    if batch_seed is not None:
+        # Legacy behaviour: initialise once and continue the sequence across areas.
+        np.random.seed(int(batch_seed))
+        random.seed(int(batch_seed))
     for area in sorted(areas):
         try:
-            # Reset the random sequence for this area, regardless of its batch.
-            seed = int(area_seeds[area])
-            np.random.seed(seed)
-            random.seed(seed)
+            if batch_seed is None:
+                # Reset the random sequence independently for each area.
+                seed = int(area_seeds[area])
+                np.random.seed(seed)
+                random.seed(seed)
             targets = prepared["targets"][area]
             for name in targets:
                 if name not in definitions:

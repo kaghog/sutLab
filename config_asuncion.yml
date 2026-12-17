@@ -26,6 +26,8 @@ config:
 
 
   population_calibration_method: entropy # entropy or ipu
+  synpop_trs_replace: True # True or False, whether to replace households with TRS or not
+  synpop_seed_mode: batch # area or batch, batch is an legacy option, area is the recommended one
 
   # ======== Archive only configs =================
   # These are not relevant for normal stage runs
